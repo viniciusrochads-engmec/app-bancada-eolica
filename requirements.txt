@@ -1,55 +1,7 @@
-=== 1. ATUALIZE O requirements.txt NO GITHUB ===
-
 streamlit
-
 opencv-python-headless
-
 numpy
-
 pandas
-
 matplotlib
-
 gspread
-
 google-auth
-
-
-
-=== 2. COMO CONFIGURAR O GOOGLE SHEETS NO STREAMLIT CLOUD ===
-
-1. Crie uma planilha no Google Sheets e copie a URL dela.
-
-2. No Google Cloud Console, crie uma Conta de Serviço (Service Account),
-
-   ative a Google Sheets API e baixe a chave em formato JSON.
-
-3. Compartilhe a planilha com o e-mail da Conta de Serviço (como Editor).
-
-4. No Streamlit Community Cloud: Manage app > Settings > Secrets.
-
-5. Cole no formato abaixo:
-
-
-
-gsheet_url = "https://docs.google.com/spreadsheets/d/SEU_ID_AQUI/edit"
-
-
-
-[gcp_service_account]
-
-type = "service_account"
-
-project_id = "seu-project-id"
-
-private_key_id = "sua-private-key-id"
-
-private_key = "-----BEGIN PRIVATE KEY-----\n...\n-----END PRIVATE KEY-----\n"
-
-client_email = "seu-email@seu-projeto.iam.gserviceaccount.com"
-
-client_id = "123456789"
-
-auth_uri = "https://accounts.google.com/o/oauth2/auth"
-
-token_uri = "https://oauth2.googleapis.com/token"
