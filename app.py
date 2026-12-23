@@ -391,23 +391,14 @@ with col_logo:
         st.image(LOGO_PATH, use_container_width=True)
 
 with col_banner:
-
     st.markdown(
-
         """
-
         <div class="ufci-banner">
-
             <h1>Bancada Eólica Didática</h1>
-
             <p>Análise de rotação, curvas de potência e registro rastreável de ensaios e oficinas.</p>
-
         </div>
-
         """,
-
         unsafe_allow_html=True,
-
     )
 
 
@@ -421,9 +412,7 @@ with col_banner:
 aba_video, aba_curvas, aba_oficina = st.tabs([
 
     "1. Medição de Rotação (RPM)",
-
     "2. Curvas Comparativas",
-
     "3. Registro de Oficina e Medições",
 
 ])
