@@ -20,6 +20,20 @@ import streamlit as st
 
 
 
+try:
+
+    import gspread
+
+    from google.oauth2.service_account import Credentials
+
+    GSHEETS_DISPONIVEL = True
+
+except ImportError:
+
+    GSHEETS_DISPONIVEL = False
+
+
+
 # ---------------------------------------------------------------------------
 
 # Configuração da Página e Identidade Visual UFCIRJ
@@ -172,6 +186,12 @@ st.markdown(
 
 
 
+# ---------------------------------------------------------------------------
+
+# Funções de Integridade e Google Sheets
+
+# ---------------------------------------------------------------------------
+
 def gerar_hash_bytes(conteudo: bytes) -> str:
 
     return hashlib.sha256(conteudo).hexdigest()[:12].upper()
@@ -185,6 +205,86 @@ def gerar_assinatura_registro(payload: str) -> str:
     return hashlib.sha256(payload.encode("utf-8")).hexdigest()[:16].upper()
 
 
+
+
+
+def conectar_gsheets():
+
+    """Conecta à planilha do Google Sheets usando st.secrets, se configurado."""
+
+    if not GSHEETS_DISPONIVEL:
+
+        return None, "Bibliotecas gspread/google-auth não instaladas."
+
+    if "gcp_service_account" not in st.secrets or "gsheet_url" not in st.secrets:
+
+        return None, "Segredos do Google Sheets ainda não configurados (modo local ativo)."
+
+    try:
+
+        scopes = [
+
+            "https://www.googleapis.com/auth/spreadsheets",
+
+            "https://www.googleapis.com/auth/drive",
+
+        ]
+
+        creds = Credentials.from_service_account_info(
+
+            dict(st.secrets["gcp_service_account"]), scopes=scopes
+
+        )
+
+        client = gspread.authorize(creds)
+
+        spreadsheet = client.open_by_url(st.secrets["gsheet_url"])
+
+        return spreadsheet, None
+
+    except Exception as e:
+
+        return None, f"Erro ao conectar ao Google Sheets: {e}"
+
+
+
+
+
+def salvar_linha_gsheets(spreadsheet, nome_aba: str, cabecalhos: list, valores: list):
+
+    """Adiciona uma linha na aba especificada, criando a aba se necessário."""
+
+    if spreadsheet is None:
+
+        return False
+
+    try:
+
+        try:
+
+            ws = spreadsheet.worksheet(nome_aba)
+
+        except gspread.WorksheetNotFound:
+
+            ws = spreadsheet.add_worksheet(title=nome_aba, rows=1000, cols=len(cabecalhos))
+
+            ws.append_row(cabecalhos)
+
+        ws.append_row(["" if v is None else str(v) for v in valores])
+
+        return True
+
+    except Exception as e:
+
+        st.warning(f"Salvo na sessão local, mas falhou ao gravar no Google Sheets: {e}")
+
+        return False
+
+
+
+
+
+spreadsheet, gsheets_status = conectar_gsheets()
 
 
 
@@ -251,6 +351,16 @@ with st.sidebar:
 
 
     st.markdown("---")
+
+    if spreadsheet is not None:
+
+        st.success("Google Sheets conectado.")
+
+    else:
+
+        st.caption(f"Armazenamento: Sessão local.\n\n_{gsheets_status}_")
+
+
 
     st.caption(
 
@@ -524,7 +634,7 @@ with aba_video:
 
 
 
-                        st.session_state["evidencias_rpm"].append({
+                        registro_rpm = {
 
                             "ID Evidência": id_evidencia,
 
@@ -544,7 +654,25 @@ with aba_video:
 
                             "Assinatura": assinatura,
 
-                        })
+                        }
+
+                        st.session_state["evidencias_rpm"].append(registro_rpm)
+
+
+
+                        # Grava no Google Sheets se conectado
+
+                        salvar_linha_gsheets(
+
+                            spreadsheet,
+
+                            "Ensaios_RPM",
+
+                            list(registro_rpm.keys()),
+
+                            list(registro_rpm.values()),
+
+                        )
 
 
 
@@ -636,7 +764,7 @@ with aba_curvas:
 
             corrente_ma = c3.number_input("Corrente medida (mA)", min_value=0.0, step=1.0)
 
-            foto_med = c4.file_uploader("Foto do multímetro (opcional)", type=["png", "jpg", "jpeg"])
+            foto_med = c4.file_uploader("Foto do multímetro (obrigatória) *", type=["png", "jpg", "jpeg"])
 
             add_ponto = st.form_submit_button("Vincular Medição ao ID", type="primary")
 
@@ -644,21 +772,43 @@ with aba_curvas:
 
             if add_ponto:
 
-                idx = df_ev.index[df_ev["ID Evidência"] == id_sel][0]
+                if foto_med is None:
 
-                st.session_state["evidencias_rpm"][idx]["Tensão (V)"] = tensao_v
+                    st.error("Anexe a foto do multímetro/bancada para validar a medição elétrica.")
 
-                st.session_state["evidencias_rpm"][idx]["Corrente (mA)"] = corrente_ma
+                else:
 
-                st.session_state["evidencias_rpm"][idx]["Potência (mW)"] = round(tensao_v * corrente_ma, 2)
+                    idx = df_ev.index[df_ev["ID Evidência"] == id_sel][0]
 
-                st.session_state["evidencias_rpm"][idx]["Hash Foto"] = (
+                    hash_foto = gerar_hash_bytes(foto_med.getvalue())
 
-                    gerar_hash_bytes(foto_med.getvalue()) if foto_med else "SEM_FOTO"
+                    pot_mw = round(tensao_v * corrente_ma, 2)
 
-                )
+                    st.session_state["evidencias_rpm"][idx]["Tensão (V)"] = tensao_v
 
-                st.success(f"Medição vinculada à evidência **{id_sel}**.")
+                    st.session_state["evidencias_rpm"][idx]["Corrente (mA)"] = corrente_ma
+
+                    st.session_state["evidencias_rpm"][idx]["Potência (mW)"] = pot_mw
+
+                    st.session_state["evidencias_rpm"][idx]["Hash Foto"] = hash_foto
+
+
+
+                    registro_completo = st.session_state["evidencias_rpm"][idx]
+
+                    salvar_linha_gsheets(
+
+                        spreadsheet,
+
+                        "Curvas_Validadas",
+
+                        list(registro_completo.keys()),
+
+                        list(registro_completo.values()),
+
+                    )
+
+                    st.success(f"Medição vinculada à evidência **{id_sel}** (Hash Foto: `{hash_foto}`).")
 
 
 
@@ -730,7 +880,7 @@ with aba_curvas:
 
 
 
-# === ABA 3: REGISTRO DE OFICINA E MEDIÇÕES (RASTREÁVEL / SEM ROTEIRO ANTIGO) ===
+# === ABA 3: REGISTRO DE OFICINA E MEDIÇÕES (RASTREÁVEL / GOOGLE SHEETS) ===
 
 with aba_oficina:
 
@@ -822,7 +972,7 @@ with aba_oficina:
 
 
 
-                st.session_state["registros_oficina"].append({
+                reg_oficina = {
 
                     "ID Registro": reg_id,
 
@@ -852,9 +1002,31 @@ with aba_oficina:
 
                     "Assinatura SHA-256": assinatura,
 
-                })
+                }
 
-                st.success(f"Registro **{reg_id}** salvo com assinatura `{assinatura}`!")
+                st.session_state["registros_oficina"].append(reg_oficina)
+
+
+
+                salvo_nuvem = salvar_linha_gsheets(
+
+                    spreadsheet,
+
+                    "Oficinas_Registros",
+
+                    list(reg_oficina.keys()),
+
+                    list(reg_oficina.values()),
+
+                )
+
+                if salvo_nuvem:
+
+                    st.success(f"Registro **{reg_id}** salvo na sessão e no Google Sheets! Assinatura: `{assinatura}`")
+
+                else:
+
+                    st.success(f"Registro **{reg_id}** salvo na sessão local com assinatura `{assinatura}`!")
 
 
 
